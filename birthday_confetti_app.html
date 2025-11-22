@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Birthday Wish App</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #ff9a9e, #fad0c4);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            color: #fff;
+            text-shadow: 0 0 10px rgba(0,0,0,0.4);
+        }
+
+        input {
+            padding: 12px;
+            font-size: 1rem;
+            border: none;
+            border-radius: 8px;
+            width: 260px;
+            outline: none;
+        }
+
+        button {
+            margin-top: 12px;
+            padding: 10px 20px;
+            background: #ff6f91;
+            border: none;
+            color: white;
+            font-size: 1rem;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+
+        button:hover {
+            background: #ff3d6e;
+        }
+
+        .message {
+            margin-top: 30px;
+            font-size: 1.6rem;
+            color: white;
+            opacity: 0;
+            animation: fadeIn 1s forwards;
+            max-width: 720px;
+            line-height: 1.4;
+        }
+
+        @keyframes fadeIn {
+            to { opacity: 1; }
+        }
+
+        /* Confetti canvas */
+        canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* Opening overlay sits above everything */
+        #opening {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at 30% 20%, #ff7eb3, #ffb6c1 60%);
+            display:flex;
+            justify-content:center;
+            align-items:center;
+            flex-direction:column;
+            z-index:9999;
+            /* will fade out after delay */
+            animation: fadeOut 1.8s ease forwards 2.2s;
+        }
+
+        @keyframes pop {
+            0% { transform:scale(0); opacity:0; }
+            80% { transform:scale(1.12); opacity:1; }
+            100% { transform:scale(1); }
+        }
+        @keyframes fadeInText {
+            from { opacity:0; }
+            to { opacity:1; }
+        }
+        @keyframes fadeOut {
+            to { opacity:0; visibility:hidden; }
+        }
+
+        /* Balloon Animation */
+        .balloon {
+            position: absolute;
+            bottom: -150px;
+            width: 60px;
+            height: 80px;
+            background: pink;
+            border-radius: 50% 50% 45% 45%;
+            animation: floatUp 8s linear infinite;
+            box-shadow: 0 6px 12px rgba(0,0,0,0.15);
+            opacity: 0.95;
+            z-index: 2;
+        }
+        .balloon::after {
+            content: "";
+            position: absolute;
+            top: 80px;
+            left: 28px;
+            width: 4px;
+            height: 60px;
+            background: rgba(255,255,255,0.8);
+        }
+        @keyframes floatUp {
+            0% { transform: translateY(0) rotate(0deg); opacity:1; }
+            100% { transform: translateY(-120vh) rotate(10deg); opacity:0; }
+        }
+
+        /* small responsive tweaks */
+        @media (max-width: 480px) {
+            h1 { font-size: 1.8rem; }
+            .message { font-size: 1.1rem; padding: 0 16px; }
+            .balloon { width: 44px; height: 60px; }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="confetti-canvas"></canvas>
+
+    <h1>🎉 Birthday Wish App 🎉</h1>
+
+    <!-- optional input: user can change the name, default is Hani -->
+    <input type="text" id="name-input" placeholder="Enter a name (optional)" />
+    <button id="generate-btn">Show Birthday Wish</button>
+
+    <div id="wish-message" class="message" aria-live="polite"></div>
+
+    <script>
+        // ---- Basic safety & diagnostics ----
+        function debugLog(...args) { console.log('[BirthdayApp]', ...args); }
+
+        // Ensure canvas is sized correctly and responds to resize
+        const canvas = document.getElementById("confetti-canvas");
+        let ctx = null;
+        try {
+            ctx = canvas.getContext && canvas.getContext('2d');
+            if (!ctx) throw new Error('2D context not available');
+        } catch (e) {
+            console.warn('Canvas 2D context unavailable, falling back to DOM effects:', e);
+        }
+
+        function fitCanvas() {
+            // set both attributes and style so size matches device pixels
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            canvas.width = w * (window.devicePixelRatio || 1);
+            canvas.height = h * (window.devicePixelRatio || 1);
+            canvas.style.width = w + 'px';
+            canvas.style.height = h + 'px';
+            if (ctx) ctx.setTransform(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+        }
+        fitCanvas();
+        window.addEventListener('resize', fitCanvas);
+
+        // Confetti setup (only if ctx available)
+        const confettiPieces = [];
+        const colors = ["#ff595e", "#ffca3a", "#8ac926", "#1982c4", "#6a4c93"];
+
+        class Confetti {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * -canvas.height;
+                this.size = Math.random() * 8 + 5;
+                this.color = colors[Math.floor(Math.random() * colors.length)];
+                this.speed = Math.random() * 3 + 2;
+                this.angle = Math.random() * 360;
+            }
+
+            update() {
+                this.y += this.speed;
+                this.angle += 5;
+                if (this.y > canvas.height) this.y = -10;
+            }
+
+            draw() {
+                if (!ctx) return;
+                ctx.fillStyle = this.color;
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate((this.angle * Math.PI) / 180);
+                ctx.fillRect(0, 0, this.size, this.size);
+                ctx.restore();
+            }
+        }
+
+        // create initial confetti pieces (will be no-ops if ctx missing)
+        for (let i = 0; i < 150; i++) confettiPieces.push(new Confetti());
+
+        let confettiAnimationId = null;
+        function renderConfetti() {
+            if (!ctx) return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            confettiPieces.forEach((c) => { c.update(); c.draw(); });
+            confettiAnimationId = requestAnimationFrame(renderConfetti);
+        }
+
+        function startConfetti() {
+            if (ctx) {
+                if (!startConfetti.running) {
+                    startConfetti.running = true;
+                    renderConfetti();
+                }
+            } else {
+                // fallback: quick DOM emoji confetti bursts
+                burstEmojiConfetti();
+            }
+        }
+
+        // DOM emoji confetti fallback (for environments where canvas is disabled)
+        function burstEmojiConfetti() {
+            const emojiSet = ['🎉','✨','🎈','💖'];
+            for (let i = 0; i < 30; i++) {
+                const span = document.createElement('span');
+                span.textContent = emojiSet[Math.floor(Math.random()*emojiSet.length)];
+                span.style.position = 'fixed';
+                span.style.left = (20 + Math.random()*60) + '%';
+                span.style.top = (40 + Math.random()*20) + '%';
+                span.style.fontSize = (12 + Math.random()*28) + 'px';
+                span.style.opacity = '1';
+                span.style.zIndex = 2000;
+                document.body.appendChild(span);
+                const dy = - (80 + Math.random()*200);
+                const dx = (Math.random()-0.5) * 200;
+                span.animate([
+                    { transform: 'translate(0,0)', opacity: 1 },
+                    { transform: `translate(${dx}px, ${dy}px) rotate(${Math.random()*720-360}deg)`, opacity: 0 }
+                ], { duration: 2000 + Math.random()*1200, easing: 'ease-out' });
+                setTimeout(() => span.remove(), 3500);
+            }
+        }
+
+        // generate wish - fixed function body and braces
+        function generateWish() {
+            const nameInput = document.getElementById("name-input");
+            const name = nameInput.value.trim() || 'Hani';
+            const msgBox = document.getElementById("wish-message");
+
+            // Custom heartfelt message for Hani (or replaced name)
+            msgBox.innerHTML = `💖 Happy Birthday my cutie ${escapeHtml(name)}! 💖<br><br>
+            Forever in my heart — I will always love you. Even in my worst, even when you feel low… just turn back, I will always be there for you. ❤️`;
+
+            debugLog('Generated wish for', name);
+            startConfetti();
+        }
+
+        // simple escape to avoid HTML injection if someone types markup
+        function escapeHtml(text) {
+            return String(text).replace(/[&<>"']/g, function (m) {
+                return ({
+                    '&': '&amp;',
+                    '<': '&lt;',
+                    '>': '&gt;',
+                    '"': '&quot;',
+                    "'": '&#39;'
+                })[m];
+            });
+        }
+
+        // wire up button
+        const btn = document.getElementById('generate-btn');
+        btn.addEventListener('click', generateWish);
+
+    </script>
+
+
+<!-- Opening Animation -->
+<div id="opening" role="dialog" aria-label="Birthday opening">
+    <h1 style="color:white; font-size:3rem; animation: pop 1s ease forwards;">🎀 Happy Birthday Hani 🎀</h1>
+    <p style="color:white; font-size:1.2rem; margin-top:10px; animation: fadeInText 2s ease forwards;">My cutie, forever in my heart 💖</p>
+    <small style="color:rgba(255,255,255,0.9); margin-top:12px;">(click anywhere to open)</small>
+</div>
+
+<style>
+/* balloon styles repeated here so they load after other styles when appended */
+.balloon {
+    position: absolute;
+    bottom: -150px;
+    width: 60px;
+    height: 80px;
+    background: pink;
+    border-radius: 50% 50% 45% 45%;
+    animation: floatUp 8s linear infinite;
+    box-shadow: 0 6px 12px rgba(0,0,0,0.15);
+    opacity: 0.95;
+    z-index: 2;
+}
+.balloon::after {
+    content: "";
+    position: absolute;
+    top: 80px;
+    left: 28px;
+    width: 4px;
+    height: 60px;
+    background: rgba(255,255,255,0.8);
+}
+@keyframes floatUp {
+    0% { transform: translateY(0) rotate(0deg); opacity:1; }
+    100% { transform: translateY(-120vh) rotate(10deg); opacity:0; }
+}
+</style>
+
+<script>
+// Generate floating balloons
+function createBalloon() {
+    const balloon = document.createElement("div");
+    balloon.classList.add("balloon");
+
+    const colors = ["#ff6f91", "#ff9a9e", "#fad0c4", "#ffe4f2", "#ffb3c6"];   
+    balloon.style.background = colors[Math.floor(Math.random() * colors.length)];
+
+    // random horizontal position but keep inside viewport
+    const left = Math.random() * (window.innerWidth - 80);
+    balloon.style.left = left + "px";
+    balloon.style.animationDuration = (6 + Math.random() * 4) + "s";
+
+    document.body.appendChild(balloon);
+
+    // remove after animation ends
+    setTimeout(() => balloon.remove(), 10000);
+}
+
+// start creating balloons periodically
+const balloonInterval = setInterval(createBalloon, 800);
+
+// allow clicking the opening overlay to dismiss immediately
+const opening = document.getElementById('opening');
+if (opening) {
+    opening.addEventListener('click', () => {
+        opening.style.display = 'none';
+    });
+    // safety fallback hide after 3500ms
+    setTimeout(() => { if (opening) opening.style.display = 'none'; }, 3500);
+}
+</script>
+
+</body>
+</html>
